@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import fsSync from "fs";
 import path from "path";
 import { Command } from "commander";
+import superagent from "superagent";
 
 // --- Командний рядок ---
 const program = new Command();
@@ -25,18 +26,25 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === "GET") {
-      // 1️⃣ Отримати файл з кешу
-      if (fsSync.existsSync(filePath)) {
-        const data = await fs.readFile(filePath);
-        res.writeHead(200, { "Content-Type": "image/jpeg" });
-        res.end(data);
-      } else {
-        res.writeHead(404);
-        res.end("Not Found");
-      }
+        if (fsSync.existsSync(filePath)) {
+    const data = await fs.readFile(filePath);
+    res.writeHead(200, { "Content-Type": "image/jpeg" });
+    res.end(data);
+  } else {
+    try {
+      const response = await superagent.get(`https://http.cat/${code}`);
+      const image = response.body;
+      await fs.writeFile(filePath, image);
+      res.writeHead(200, { "Content-Type": "image/jpeg" });
+      res.end(image);
+    } catch (err) {
+      res.writeHead(404);
+      res.end("Not Found");
+    }
+  }
 
     } else if (req.method === "PUT") {
-      // 2️⃣ Записати файл у кеш
+      // Записати файл у кеш
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks);
@@ -45,7 +53,7 @@ const server = http.createServer(async (req, res) => {
       res.end("Created");
 
     } else if (req.method === "DELETE") {
-      // 3️⃣ Видалити файл з кешу
+      // Видалити файл з кешу
       if (fsSync.existsSync(filePath)) {
         await fs.unlink(filePath);
         res.writeHead(200);
@@ -56,7 +64,7 @@ const server = http.createServer(async (req, res) => {
       }
 
     } else {
-      // 4️⃣ Якщо інший метод
+      // Якщо інший метод
       res.writeHead(405);
       res.end("Method Not Allowed");
     }
