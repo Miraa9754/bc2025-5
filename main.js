@@ -1,8 +1,10 @@
 import http from "http";
 import fs from "fs/promises";
-import { Command } from "commander";
+import fsSync from "fs";
 import path from "path";
+import { Command } from "commander";
 
+// --- Командний рядок ---
 const program = new Command();
 
 program
@@ -13,13 +15,60 @@ program
 program.parse(process.argv);
 const options = program.opts();
 
+// --- Створюємо теку кешу ---
 await fs.mkdir(options.cache, { recursive: true });
 
+// --- Сервер ---
 const server = http.createServer(async (req, res) => {
-  res.writeHead(200, { "Content-Type": "text/plain" });
-  res.end("Proxy server is running...");
+  const code = req.url.slice(1); // наприклад, /200
+  const filePath = path.join(options.cache, `${code}.jpg`);
+
+  try {
+    if (req.method === "GET") {
+      // 1️⃣ Отримати файл з кешу
+      if (fsSync.existsSync(filePath)) {
+        const data = await fs.readFile(filePath);
+        res.writeHead(200, { "Content-Type": "image/jpeg" });
+        res.end(data);
+      } else {
+        res.writeHead(404);
+        res.end("Not Found");
+      }
+
+    } else if (req.method === "PUT") {
+      // 2️⃣ Записати файл у кеш
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      await fs.writeFile(filePath, body);
+      res.writeHead(201);
+      res.end("Created");
+
+    } else if (req.method === "DELETE") {
+      // 3️⃣ Видалити файл з кешу
+      if (fsSync.existsSync(filePath)) {
+        await fs.unlink(filePath);
+        res.writeHead(200);
+        res.end("Deleted");
+      } else {
+        res.writeHead(404);
+        res.end("File not found");
+      }
+
+    } else {
+      // 4️⃣ Якщо інший метод
+      res.writeHead(405);
+      res.end("Method Not Allowed");
+    }
+
+  } catch (err) {
+    console.error("Server error:", err);
+    res.writeHead(500);
+    res.end("Server error");
+  }
 });
 
+// --- Запуск сервера ---
 server.listen(options.port, options.host, () => {
   console.log(`Server running at http://${options.host}:${options.port}/`);
 });
